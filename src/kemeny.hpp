@@ -155,7 +155,7 @@ inline Ranking normalize(Ranking r) {
         x = int(std::lower_bound(p.begin(), p.end(), x) - p.begin());
     return r;
 }
-inline Ranking heuristic(const Costs &c, bool strict, int sweeps = 8) {
+inline Ranking heuristic(const Costs &c, bool strict, int sweeps = 8, Ranking initial = {}) {
     Ranking r(c.n), idx(c.n);
     std::iota(idx.begin(), idx.end(), 0);
     std::vector<I> net(c.n);
@@ -166,6 +166,8 @@ inline Ranking heuristic(const Costs &c, bool strict, int sweeps = 8) {
     std::stable_sort(idx.begin(), idx.end(), [&](int i, int j) { return net[i] < net[j]; });
     for (int i = 0; i < c.n; ++i)
         r[idx[i]] = i;
+    if (!initial.empty())
+        r = std::move(initial);
     for (int s = 0; s < sweeps; ++s) {
         bool changed = false;
         for (int i = 0; i < c.n; ++i) {
@@ -253,7 +255,7 @@ inline Result subset_dp(const Costs &c, bool strict) {
             for (M t = s; t; t &= t - 1) {
                 int i = std::countr_zero(t);
                 I v = dp[s ^ (M(1) << i)] + q[i];
-                if (v < dp[s]) {
+                if (v < dp[s] || dp[s] == INF) {
                     dp[s] = v;
                     first[s] = std::uint8_t(i);
                 }
@@ -303,7 +305,7 @@ inline Result subset_dp(const Costs &c, bool strict) {
         bool stable = true;
         for (M t = s; t; t &= t - 1) {
             int j = std::countr_zero(t);
-            if (front_delta[j] < 0 || back_delta[j] < 0) {
+            if (rest && (front_delta[j] <= 0 || back_delta[j] <= 0)) {
                 stable = false;
                 break;
             }
@@ -328,7 +330,7 @@ inline Result subset_dp(const Costs &c, bool strict) {
         }
         auto update = [&](M b, I sum) {
             I val = dp[s ^ b] + sum + internal[b];
-            if (val < dp[s]) {
+            if (val < dp[s] || !choice[s]) {
                 dp[s] = val;
                 choice[s] = b;
             }
@@ -371,92 +373,107 @@ inline Result subset_dp(const Costs &c, bool strict) {
     }
     return {dp.back(), dp.back(), r};
 }
-// Budgeted exact block search. A pair-minimum residual bound and incumbent prune
-// branches. If stopped, the initial triangle bound remains valid.
-inline Result branch_bound(const Costs &c, bool strict, std::uint64_t budget) {
-    Result ans;
-    ans.rank = heuristic(c, strict);
-    ans.upper = score(c, ans.rank);
-    ans.lower = triple_bound(c, strict);
-    if (ans.exact() || !budget || c.n > 24)
-        return ans;
-    Ranking r(c.n);
-    bool stopped = false;
-    M full = (M(1) << c.n) - 1;
-    std::function<void(M, I, int)> dfs = [&](M s, I cost, int rank) {
-        if (stopped || cost >= ans.upper)
-            return;
-        if (!s) {
-            ans.upper = cost;
-            ans.rank = r;
-            return;
-        }
-        I lb = 0;
-        for (M t = s; t; t &= t - 1) {
-            int i = std::countr_zero(t);
-            for (M u = t & (t - 1); u; u &= u - 1)
-                lb += minimum(c, i, std::countr_zero(u), strict);
-        }
-        if (cost + lb >= ans.upper)
-            return;
-        M single = s;
-        for (M b = strict ? (single & -single) : s; b;
-             b = strict ? (single & -single) : ((b - 1) & s)) {
-            if (strict)
-                single &= single - 1;
-            if (!budget) {
-                stopped = true;
-                return;
-            }
-            --budget;
-            I v = cost;
-            M rest = s ^ b;
-            for (M t = b; t; t &= t - 1) {
-                int i = std::countr_zero(t);
-                r[i] = rank;
-                for (M u = t & (t - 1); u; u &= u - 1)
-                    v += c.tie[i][std::countr_zero(u)];
-                for (M u = rest; u; u &= u - 1)
-                    v += c.before[i][std::countr_zero(u)];
-            }
-            dfs(rest, v, rank + 1);
-            if (stopped || ans.exact())
-                return;
-        }
-    };
-    dfs(full, 0, 0);
-    if (!stopped)
-        ans.lower = ans.upper;
-    return ans;
+} // namespace kemeny
+#include "fast.hpp"
+#include "search.hpp"
+namespace kemeny {
+inline Result initial_result(const Costs &c, bool strict, const Controls &ctl) {
+    auto r = improve(c, strict, ctl);
+    return {triple_bound(c, strict), score(c, r), r};
 }
-inline Result solve(const Costs &c, bool strict = false, int limit = 16, std::uint64_t budget = 0) {
+inline Result branch_bound(const Costs &c, bool strict, std::uint64_t budget,
+                           const Controls &ctl = {}) {
+    auto x = initial_result(c, strict, ctl);
+    if (c.n > 63 || x.exact())
+        return x;
+    auto p = pack(c, strict);
+    x.lower = std::max(x.lower, p.lower);
+    if (x.exact() || !budget)
+        return x;
+    return Search(c, strict, budget, ctl, p, x).run();
+}
+
+// Every strict improvement must tie these pairs. Take their transitive
+// closure and optimize the restricted instance, retaining the incumbent.
+inline Ranking forced_groups(const Packing &p, I upper) {
+    int n = p.slack.n;
+    Ranking id(n);
+    std::iota(id.begin(), id.end(), 0);
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++)
+            if (id[i] != id[j] &&
+                std::min(p.slack.before[i][j], p.slack.before[j][i]) >= upper - p.lower) {
+                int from = id[j], to = id[i];
+                std::replace(id.begin(), id.end(), from, to);
+            }
+    return normalize(id);
+}
+inline Result component_solve(const Costs &c, bool strict, int limit, std::uint64_t budget,
+                              const Controls &ctl, bool contract = true) {
+    Result x = initial_result(c, strict, ctl);
+    if (x.exact() || c.n > 128 || ctl.stop.stop_requested())
+        return x;
+    auto p = pack(c, strict);
+    x.lower = std::max(x.lower, p.lower);
+    if (x.exact())
+        return x;
+    if (contract && !strict) {
+        auto id = forced_groups(p, x.upper);
+        int m = id.empty() ? 0 : 1 + *std::max_element(id.begin(), id.end());
+        if (m < c.n) {
+            Costs d(m);
+            I fixed = 0;
+            for (int i = 0; i < c.n; i++)
+                for (int j = i + 1; j < c.n; j++) {
+                    int a = id[i], b = id[j];
+                    if (a == b) {
+                        fixed += c.tie[i][j];
+                        continue;
+                    }
+                    d.before[a][b] += c.before[i][j];
+                    d.before[b][a] += c.before[j][i];
+                    d.tie[a][b] += c.tie[i][j];
+                    d.tie[b][a] += c.tie[i][j];
+                }
+            auto y = component_solve(d, false, limit, budget, ctl, false);
+            x.lower = std::max(x.lower, std::min(x.upper, fixed + y.lower));
+            if (fixed + y.upper < x.upper) {
+                x.upper = fixed + y.upper;
+                for (int i = 0; i < c.n; i++)
+                    x.rank[i] = y.rank[id[i]];
+            }
+            return x;
+        }
+    }
+    bool dense = c.n <= limit;
+    if (dense && ctl.probe && c.n >= 9)
+        budget = std::min<M>(250000, bit(c.n - 2));
+    if (budget && c.n <= 63 && (!dense || (ctl.probe && c.n >= 9)))
+        x = Search(c, strict, budget, ctl, p, x).run();
+    if (!x.exact() && dense && !ctl.stop.stop_requested())
+        return subset_dp(c, strict);
+    return x;
+}
+inline Result solve(const Costs &c, bool strict = false, int limit = 16, std::uint64_t budget = 0,
+                    const Controls &ctl = {}) {
     c.validate();
-    if (limit < 0 || limit > 24)
-        throw std::invalid_argument("invalid component limit");
+    if (limit < 0 || limit > 24 || ctl.window < 0 || ctl.window > 12 || ctl.restarts < 0 ||
+        ctl.restarts > 10000)
+        throw std::invalid_argument("invalid search controls");
     Result out;
     out.rank.resize(c.n);
     int offset = 0;
     for (const auto &ids : components(c, strict)) {
         Costs d = restrict_to(c, ids);
-        Result x;
-        x.rank = heuristic(d, strict);
-        x.upper = score(d, x.rank);
-        x.lower = triple_bound(d, strict);
-        if (!x.exact()) {
-            if (d.n <= limit)
-                x = subset_dp(d, strict);
-            else if (budget)
-                x = branch_bound(d, strict, budget);
-        }
-        for (int i = 0; i < d.n; ++i)
+        auto x = component_solve(d, strict, limit, budget, ctl);
+        for (int i = 0; i < d.n; i++)
             out.rank[ids[i]] = offset + x.rank[i];
         offset += 1 + *std::max_element(x.rank.begin(), x.rank.end());
         out.lower += x.lower;
         out.upper += x.upper;
     }
     I actual = score(c, out.rank);
-    I cross = actual - out.upper;
-    out.lower += cross;
+    out.lower += actual - out.upper;
     out.upper = actual;
     return out;
 }

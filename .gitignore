@@ -4,3 +4,5 @@ __pycache__/
 
 /kemeny
 /kemeny_test
+.ruff_cache/
+.venv/

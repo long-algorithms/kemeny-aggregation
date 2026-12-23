@@ -1,0 +1,6 @@
+numpy==2.3.5
+scipy==1.17.0
+corankco==7.2.0
+pulp==2.9.0
+highspy==1.16.1
+matplotlib==3.10.8

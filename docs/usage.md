@@ -57,21 +57,29 @@ and divide both reported bounds by that factor.
 
 | Option | Effect |
 |---|---|
-| `--strict` | Require distinct output ranks. Ballots may still contain ties. |
-| `--limit N` | Use subset dynamic programming for unresolved components of size at most N. Default 16, range 0–24. |
-| `--budget N` | Allow up to N candidate block expansions per unresolved component above the DP limit, up to size 24. Default 0. |
+| `--strict` | Require distinct output ranks. Explicit input ties still count. |
+| `--fast` | Three strict insertion sweeps at most, optimal segmentation, then up to three weak relocation sweeps. |
+| `--polish` | Start with fast mode and keep the best result across four starts with width-eight strict DP windows. |
+| `--limit N` | Use dense subset DP as a fallback up to N items per unresolved component. Default 16, range 0–24. |
+| `--no-probe` | Skip the short connected search that normally precedes DP for sizes 9 and up. |
+| `--budget N` | Above the DP limit, allow N connected block visits per component up to 63 items. Default 0. |
+| `--cache N` | Cap stored residual sets in the connected search. Default 65,536 entries. |
+| `--window N` | Reoptimize windows containing at most N items without bisecting any tie. Default 0, maximum 12. |
+| `--restarts N` | Add N seeded random starts to the initial heuristic. Default 0, maximum 10,000. |
+| `--certificate` | Emit a whole-instance triangle packing for up to 128 items. Only the `packed` bound and feasible score are checked by `python/certificate.py::verify`. |
+| `--profile --bottom` | Explicitly encode a shared last rank when omissions really mean a bottom tie. Leave this off for unevaluated items. |
 
-A budget counts expansions, independent of elapsed time. It does not cap
-dynamic programming. Dense tied components near size 24 may take a very
-long time and hundreds of MiB. Components above 24 use bounds and local
-search only. The CLI accepts up to 2,000 items and stores dense matrices.
-The sum over pairs of their largest cost must be at most
-`1152921504606846975`. Each ballot weight is at most `576460752303423487`.
+Fast and polished modes bypass DP search and use the sum of pair minima for the lower bound. Use one mode at a time and omit search budgets, extra windows and restarts. All modes use dense input matrices. For sparse input, `--pairs` reads an item count and observation count followed by rows `i j relation weight`. Zero-based distinct IDs are required. Relation −1 means i before j, 0 means an observed tie and 1 means j before i. Repeated rows add weight. Omit unobserved pairs.
 
-The JSON field `upper` is the score of the returned ranking and `lower`
-is a lower bound on the optimum. Their difference bounds possible
-improvement. The solver reports `exact: true` when they coincide.
-It returns one solution and makes no uniqueness claim.
+```sh
+printf '3 2\n0 1 -1 5\n1 2 0 3\n' | ./build/kemeny --pairs
+./build/kemeny --profile --fast < examples/scouts.txt
+./build/kemeny --profile --limit 0 --budget 250000 < examples/scouts.txt
+```
+
+A search budget is independent of elapsed time. It does not cap DP. A 24-item dense DP can take hundreds of MiB and very long run times. Use `--limit 0` to disable it. Components above 63 items can still close by bounds or contract to smaller instances. Beyond 128, the C++ solver relies on pair bounds and heuristic search after decomposition. C++ callers can pass a `std::stop_token` in `Controls` for cooperative stopping between restarts, windows and search nodes. Already-running DP tables finish.
+
+The CLI accepts up to 2,000 items. The sum over pairs of their largest cost must be at most `1152921504606846975`. Each ballot weight is at most `576460752303423487`. The returned `upper` is a feasible score and `lower` is a lower bound on the optimum. Matching bounds certify optimality. The low-level solver places every input ID, even an isolated one. Use the [board interface](scouting.md) to suppress unsupported placements.
 
 ## Python
 
@@ -101,3 +109,18 @@ ctest --test-dir build --output-on-failure
 
 The [test suite](../tests/test.cpp) checks small instances against exhaustive
 rank assignments. See [benchmarks](../benchmarks/README.md) for larger examples.
+
+## Optional in-process calls
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKEMENY_NATIVE=ON
+cmake --build build -j2
+```
+
+```python
+from python.native import Solver
+solver = Solver("./build/libkemeny_native.so")  # Linux
+print(solver.aggregate([[0, 1, None], [1, 0, 0]], weights=[2, 1]))
+```
+
+The shared library avoids subprocess startup. The optional [LP engine](../python/dual.py) is independent of this native wrapper. See the [scouting report](scouting.md) for its interface.

@@ -7,7 +7,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKEMENY_NATIVE=ON
       - run: cmake --build build -j2
       - run: ctest --test-dir build --output-on-failure
       - run: python3 tests/example.py ./build/kemeny
+      - run: python3 tests/audit.py ./build/kemeny ./build/libkemeny_native.so
+      - run: python3 tests/replay.py
+      - run: python3 tests/board_test.py

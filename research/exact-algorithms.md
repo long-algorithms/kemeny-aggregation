@@ -101,7 +101,7 @@ immediately before or after the remainder of the block. A negative change
 contradicts optimality. External pair costs stay fixed.
 
 The connected optimum from Proposition 2 passes both tests. The solver
-maintains the two sums incrementally across subsets. Equality is allowed.
+maintains the two sums incrementally across subsets. For one optimum, select a maximally refined order. Both inequalities are then strict on nonsingleton groups, as proved below.
 
 ## Dynamic programming
 
@@ -172,23 +172,58 @@ item in turn and evaluate insertion into every gap and, in weak mode,
 every existing group. Accept strict improvements for up to eight sweeps.
 The score of any returned ranking bounds the optimum from above.
 
-Optional branch-and-bound enumerates first blocks. The fixed prefix cost
-plus the remaining pair minima bounds every completion from below. Prune
-when that bound reaches the incumbent. Exhaustion proves optimality.
-When the expansion budget runs out, the original lower bound remains
-valid. The additive gap is specific to the instance.
+### Spending penalties on overlapping triples
 
-## Validation and related work
+Subtract the minimum on each pair. The remaining three nonnegative costs are its excess penalties. For each triple, let g be its minimum possible excess under the current penalties. Charge g to the lower bound and subtract the smaller of g and the current penalty from **every state** of each of its three pairs.
 
-[Exhaustive tests](../tests/test.cpp) check random small instances against
-an independent enumeration of rank assignments. [Synthetic benchmarks](../benchmarks/README.md)
-illustrate the effect of input structure. Independent review and comparisons
-with other solvers remain open. The propositions document the reasoning
-behind this implementation. Priority has not been established.
+**Proof.** For any feasible ranking, its three selected penalties sum to at least g. If one reaches g, clipping that term to g already covers the charge. Otherwise all three terms survive clipping intact. Thus the amount deducted from this ranking is at least g. Iterate this argument. The initial pair bound plus all charges plus the remaining penalties of any ranking is a lower bound on its cost. Triples can reuse a pair because they spend only the balance left on each state. Greedy packing is order dependent. We also retain the independent disjoint bound.
 
-- [Emond and Mason (2002)](https://doi.org/10.1002/mcda.313) develop a rank correlation approach for weighted, incomplete rankings with ties.
-- [Press (2012)](https://numerical.recipes/whp/ky/kemenyyoung.html) describes randomized greedy search for partial rankings.
-- [Brancotte et al. (2015)](https://www.vldb.org/pvldb/vol8/p1202-brancotte.pdf) study exact integer programming and experiments with ties.
-- [Escobedo and Yoo (2020)](https://optimization-online.org/2020/08/7958/) give a binary programming formulation for generalized Kemeny aggregation.
-- [Akbari and Escobedo (2023)](https://asu.elsevierpure.com/en/publications/approximate-condorcet-partitioning-solving-large-scale-rank-aggre/) study Condorcet partitions for rankings with ties.
-- [Beyond Kemeny rank aggregation (2023)](https://www.sciencedirect.com/science/article/abs/pii/S0305048323000579) studies parameterized penalties for ties.
+**Conditional contraction.** Let U be an incumbent score and L the packed bound. A state with remaining penalty at least U − L cannot occur in a strict improvement. If both strict states fail this test, tie the pair in the improving search. Close these ties transitively, sum costs between groups and add their internal tie costs as a constant. Every improving solution survives, and every reduced witness lifts to a feasible original ranking. Take the minimum of U and the restricted optimum, since U itself may violate these ties. A restricted lower bound must likewise be capped at U.
+
+### Connected search with an unfinished first block
+
+Choose an optimum having as many groups as possible. Every nontrivial ordered bipartition of any tied block must strictly increase its internal cost. A decrease contradicts optimality and equality contradicts maximal refinement. This strengthens the singleton tests above, and the averaging proof forces connectivity. These filters are for finding **one** solution. They can discard other optimizers.
+
+In the residual set S, fix the earliest member of a prospective block in a deterministic enumeration order. Grow a connected set B from that root. Branch on frontier vertices, excluding previously skipped frontier vertices from later siblings. Each connected superset either already equals B or has a first frontier member in it. This partitions the descendants without duplication. A failed singleton test stops us accepting B as a finished group, but cannot discard its supersets.
+
+For nonnegative penalties z, charge all ties inside B. For each outsider j, charge the smaller of the sum of costs of tying j to B and the sum of costs of placing B ahead of j. An excluded outsider must pay the latter. This is valid since j joins the entire group or comes later. The minimum is taken **after summing over B**. Independently choosing a different relation for each member would weaken the bound.
+
+Add the exact excess cost of the prefix. Use the larger of two remaining bounds, one from unspent original excesses before packing and one from the final residual penalties plus all packed gains on triples wholly in S. Restricting the packing to these triples is safe. Their individual deductions still cover their charges and dropping other deductions only frees capacity. Never add the two bounds together.
+
+A completed search with a cheaper prefix on the same remaining set dominates the new prefix. Future internal costs depend only on that set. Cache only completed states and stop inserting when the cache fills. When interrupted, account for every unvisited subtree using its ancestor bound. Take the minimum over these and the incumbent, then the maximum with the initial valid bounds. A stopped run may retain only the initial guarantee.
+
+For dense DP components of size at least nine, a short search first tries to close the gap in at most the smaller of 250,000 and two to the power s−2 block visits. Failing that, DP finishes the proof. With a bounded cache the search can revisit residual sets, so the DP complexity table does not describe unrestricted search.
+
+## A second exact method with replayable proofs
+
+Let x(i,j) mean that i is at least as good as j. For each pair the allowed Boolean patterns are (1,0), (1,1), (0,1). Strict mode excludes (1,1). Transitivity requires
+
+```math
+x_{ij}+x_{jk}-x_{ik}\le 1.
+```
+
+These conditions describe total preorders. Reflexivity is implicit. Pair costs f, t, r have the linear representation
+
+```math
+f+r-t+(t-r)x_{ij}+(t-f)x_{ji}.
+```
+
+The [LP engine](../python/dual.py) begins with pair constraints. It adds violated transitivity rows in batches, drops slack rows at the root, and branches on a fractional comparison. Selection favors uncertainty, high cost and a wide difference in fractional ranks. Column sums and a best tie partition provide feasible incumbents. Keeping or dropping a valid row affects performance, never the validity of an independently verified bound.
+
+**Integer certificate.** For a positive integer scale D, multiply the score by D. Choose any nonnegative integer weights w for directed triples. Add
+
+```math
+\sum_{i,j,k} w_{ijk}(x_{ij}+x_{jk}-x_{ik}-1).
+```
+
+This can only decrease the value at a feasible order. Collect coefficients by pair and minimize each adjusted pair independently over its allowed states and branch fixings. Include the constant term. Divide by D and round up since the original loss is integral. This is a lower bound even when LP proposals have rounding errors. The two children fixing a comparison to zero and one exhaust the parent, so their minimum is valid. Unexplored children inherit a valid parent certificate. The upper bound is always computed from a ranking.
+
+[Replay](../tests/replay.py) reconstructs costs as mismatches of two Boolean comparisons directly from the reports. It evaluates the proof without HiGHS, solver code or floating point. This checker handles the bundled weak-order examples. The general [certificate module](../python/certificate.py) also handles strict mode. See [position bounds](../docs/scouting.md) for the related pair exclusion test.
+
+## Fast approximation
+
+Fix a permutation. The cost of merging an interval into one tied group differs from the strict score by the sum of tie cost minus forward cost over internal pairs. For each right endpoint, scan left and maintain the increment contributed by the new endpoint for every possible interval start. The cheapest partition of the prefix minimizes previous partition cost plus the final interval's correction. Every interval is visited once. This gives quadratic time and linear working memory beyond the pair costs.
+
+[Fast mode](../src/fast.hpp) tries this segmentation after net ordering and after each strict relocation sweep. It then tries weak relocations by bucket totals. For fixed sweep counts the total time is quadratic. Polished mode also tries shuffled starts and overlapping strict windows. The chosen ranking is always feasible. The only general quality claim here is the per-instance additive gap.
+
+[Audit and literature](audit.md) · [Experimental protocol](../benchmarks/README.md)

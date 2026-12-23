@@ -1,7 +1,7 @@
 #include "../src/kemeny.hpp"
+#include <cstdlib>
 #include <iostream>
 #include <random>
-#include <cstdlib>
 using namespace kemeny;
 void check(bool b) {
     if (!b) {
@@ -65,6 +65,12 @@ int main() {
                 c.validate();
                 for (bool strict : {false, true}) {
                     I opt = brute(c, strict);
+                    auto quick = fast(c, strict);
+                    auto mid = polish(c, strict);
+                    check(mid.upper >= opt && mid.upper <= quick.upper &&
+                          score(c, mid.rank) == mid.upper);
+                    check(quick.lower <= opt && opt <= quick.upper &&
+                          score(c, quick.rank) == quick.upper);
                     auto dp = subset_dp(c, strict);
                     auto a = solve(c, strict);
                     auto bb = branch_bound(c, strict, 1000000);
