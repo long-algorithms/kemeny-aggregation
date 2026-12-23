@@ -41,8 +41,8 @@ $a_{ij}=m_{ij}$. Concatenation achieves all crossing minima simultaneously
 while retaining the internal scores. This proves the identity
 
 ```math
-\operatorname{OPT}(V)=\sum_{C}\operatorname{OPT}(C)
-+\sum_{\substack{i<j\\ C(i)\ne C(j)}} m_{ij}.
+\mathrm{OPT}(V)=\sum_{C}\mathrm{OPT}(C)
++\sum_{i < j,\, C(i)\ne C(j)} m_{ij}.
 ```
 
 Here $C(i)$ denotes the component containing $i$. The same identity lets
@@ -54,7 +54,7 @@ computing its components take $O(n^2)$ time for dense input.
 Form an undirected graph $H$ whose edges satisfy
 
 ```math
-2t_{ij}<a_{ij}+a_{ji}.
+a_{ij}+a_{ji} > 2t_{ij}.
 ```
 
 **Proposition 2.** Some optimal weak order has every tied block connected
@@ -125,7 +125,7 @@ restrict the minimization to connected blocks passing singleton separation.
 Precompute a correction for internal pairs and maintain outgoing sums
 
 ```math
-D(B)=\sum_{\substack{i,j\in B\\i<j}}(t_{ij}-a_{ij}-a_{ji}),
+D(B)=\sum_{i,j\in B,\,i < j}(t_{ij}-a_{ij}-a_{ji}),
 \qquad
 q_i(S)=\sum_{j\in S\setminus\{i\}}a_{ij}.
 ```
