@@ -72,6 +72,21 @@ A constructive variant avoids random permutations: choose any component
 ordering and compare with its reverse; their mean cost is no worse than
 the original tied bucket, so at least one suffices.
 
+### Singleton separation test
+
+Every non-singleton bucket B in any optimal ranking satisfies, for every i in B,
+
+    sum_{j in B except i} (a(i,j)-t(i,j)) >= 0,
+    sum_{j in B except i} (a(j,i)-t(i,j)) >= 0.
+
+Otherwise splitting i into an adjacent singleton before or after the rest of B
+strictly reduces cost, while every external pair cost is unchanged. This
+necessary condition can be combined with the connected-block reduction:
+an optimum whose buckets are connected exists and every one of its buckets
+passes the test. Maintaining both delta vectors while advancing integer
+masks adds O(n 2^n) preprocessing. This test discards strictly improvable
+buckets, including many with genuine tie-benefit edges.
+
 ## 4. Exact subset dynamic programming
 
 Write F(S) for minimum score restricted to S. For first bucket B (nonempty

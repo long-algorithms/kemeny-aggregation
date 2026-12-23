@@ -156,13 +156,22 @@ inline Result subset_dp(const Costs& c,bool strict) {
     // Each block can be assumed connected in the strict tie-benefit graph.
     std::vector<M> eligible; std::vector<I> internal(lim); // tie minus both-direction costs
     std::vector<bool> ok(lim); int max_block=1;
+    std::vector<I> front_delta(n),back_delta(n);
     for(M s=1;s<lim;++s){
+        for(M d=(s-1)^s;d;d&=d-1){int j=std::countr_zero(d);I sign=(s&(M(1)<<j))?1:-1;
+            for(int i=0;i<n;++i)if(i!=j){
+                front_delta[i]+=sign*(c.before[i][j]-c.tie[i][j]);
+                back_delta[i]+=sign*(c.before[j][i]-c.tie[i][j]);
+            }
+        }
         int i=std::countr_zero(s); M rest=s&(s-1); I z=internal[rest];
         for(M t=rest;t;t&=t-1){int j=std::countr_zero(t);z+=c.tie[i][j]-c.before[i][j]-c.before[j][i];}
         internal[s]=z;
         M reached=s^rest,front=reached;
         while(front){int j=std::countr_zero(front);front&=front-1;M add=neighbors[j]&s&~reached;front|=add;reached|=add;}
-        if(reached==s){ok[s]=true;eligible.push_back(s);max_block=std::max(max_block,std::popcount(s));}
+        bool stable=true;
+        for(M t=s;t;t&=t-1){int j=std::countr_zero(t);if(front_delta[j]<0||back_delta[j]<0){stable=false;break;}}
+        if(reached==s&&stable){ok[s]=true;eligible.push_back(s);max_block=std::max(max_block,std::popcount(s));}
     }
     std::vector<I> dp(lim,INF), q(n); std::vector<M> choice(lim); dp[0]=0;
     for(M s=1;s<lim;++s){

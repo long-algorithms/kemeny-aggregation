@@ -16,3 +16,13 @@ for n in (8,12,14,16,100):
             rows.append(row)
         t=time.perf_counter();r=aggregate(rows,executable=exe);elapsed=time.perf_counter()-t
         print(f"{n},{regime},{elapsed:.6f},{r['lower']},{r['upper']},{r['exact']}")
+
+# Fully strict observed rankings, missing entries but no reported ties.
+for n in (16,20,22):
+    rows=[]
+    for _ in range(25):
+        r=list(range(n));rng.shuffle(r)
+        rows.append([None if rng.random()<0.1 else x for x in r])
+    t=time.perf_counter()
+    r=aggregate(rows,limit=n,executable=exe)
+    print(f"{n},tie-free-partial,{time.perf_counter()-t:.6f},{r['lower']},{r['upper']},{r['exact']}")

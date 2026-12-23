@@ -35,7 +35,7 @@ extension yet.
 
 ## Methods and validation
 
-- Pair-minimum SCC decomposition, connected tie-benefit bucket reduction.
+- Pair-minimum SCC decomposition, connected tie-benefit bucket reduction, singleton separation pruning.
 - Exact subset DP; specialized strict/neutral-tie O(n 2^n) solver; general
   O(3^n) transitions and O(2^n) storage, with sparse-bucket filtering.
 - Greedy relocation with tie creation, pair and edge-disjoint triple lower
