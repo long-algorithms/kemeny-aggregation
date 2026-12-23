@@ -1,0 +1,26 @@
+// neato -n2 -Tpng -Gdpi=160 docs/figures/components.dot -o docs/figures/components.png
+digraph components {
+  graph [bgcolor="#f8fafc", pad=0.20, splines=line]
+  node [fontname="DejaVu Sans Bold", shape=circle, fixedsize=true, width=0.50, fontsize=15,
+        style=filled, color="#115e59", fillcolor="#ccfbf1", fontcolor="#115e59", penwidth=1.6]
+  edge [arrowsize=0.70, penwidth=1.8, color="#115e59"]
+  A [pos="32,73!"]
+  B [pos="139,73!"]
+  A -> B [dir=both]
+  node [color="#3730a3", fillcolor="#e0e7ff", fontcolor="#3730a3"]
+  C [pos="408,112!"]
+  D [pos="467,32!"]
+  E [pos="349,32!"]
+  C -> D -> E -> C [color="#4338ca"]
+  node [shape=plaintext, style="", fixedsize=false, fontsize=12, fontcolor="#0f172a"]
+  left [pos="85,162!", label="Tie preferred"]
+  right [pos="408,162!", label="Majority cycle"]
+  node [fontname="DejaVu Sans", fontsize=11, fontcolor="#334155"]
+  mid [pos="243,99!", label="6 cross pairs"]
+  x [pos="177,73!",shape=point,width=0.001,style=invis]
+  y [pos="308,73!",shape=point,width=0.001,style=invis]
+  x -> y [color="#64748b", penwidth=2.0, arrowsize=0.95]
+  cost1 [pos="85,-13!",label="Minimum cost  1"]
+  cost2 [pos="408,-13!",label="Minimum cost  8"]
+  cross [pos="243,50!",label="Cost  0"]
+}

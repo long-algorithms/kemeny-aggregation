@@ -1,5 +1,7 @@
 name: Quick checks
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -8,4 +10,4 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build -j2
       - run: ctest --test-dir build --output-on-failure
-      - run: python3 -c 'import sys; sys.path.insert(0,"python"); from kemeny import aggregate; assert aggregate([[0,0,None],[0,1,2]],executable="./build/kemeny")["exact"]'
+      - run: python3 tests/example.py ./build/kemeny

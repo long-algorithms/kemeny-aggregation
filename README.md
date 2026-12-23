@@ -1,54 +1,57 @@
 # Kemeny aggregation
 
-Research and original C++20 implementation of exact and certified approximate
-rank aggregation, including weak orders, weighted ballots and missing comparisons.
+Combine incomplete, weighted rankings into one consensus. This C++20 research
+solver supports **Kemeny–Young** rankings with a strict order and
+**Kemeny–Snell** rankings that can preserve ties. It returns a ranking and
+bounds on the best possible score.
 
-**Status:** experimental research prototype; no external dependencies. Not yet a
-production release or a claim of superiority over existing solvers.
+Our goal is to solve larger problems exactly by isolating the small groups
+where preferences conflict. When the search stops early, the gap between
+the bounds tells you how much improvement is still possible.
 
-## Quick start
+## A tie and a cycle
 
-```sh
-g++ -O3 -std=c++20 src/main.cpp -o kemeny
-printf '3 2\n1 0 0 -1\n1 0 1 2\n' | ./kemeny --profile
-```
+Four reviewers rank five proposals. Three put A and B together at the top.
+The fourth prefers A to B and leaves the other proposals unranked.
+Among C, D and E, the majority prefers C over D, D over E and E over C.
 
-Input ranks are zero or positive (smaller is better); equal ranks are ties;
-`-1` is unobserved, not last place. The first line contains item and ballot
-counts, then one integer weight and one rank per item on each subsequent line.
-Without `--profile`, input is n followed by one triple of nonnegative integer
-costs (i before j, i tied with j, j before i) for each i<j in lexicographic order.
-Output is JSON: lower bound, feasible upper bound, whether equal, and one
-optimal or approximate weak ranking. Costs use integer units (reversal=2,
-one-sided tie=1 in the default Kemeny–Snell profile model).
+![A and B form a tie with cost 1. Ranking them before C, D and E costs zero across all six pairs. The cycle among C, D and E has minimum cost 8.](docs/figures/components.png)
 
-Options: `--strict` forbids output ties; `--limit N` sets maximum exact-DP
-component size (default 16, upper cap 24; dense tied instances may become very
-expensive); `--budget N` enables additional branch search per oversized component
-(default 0, maximum component size for this search 24). A budget is candidate
-block expansions, not wall-clock time. Output `exact:false` is not a global
-optimality claim. A true flag certifies objective optimality under this model,
-not uniqueness or enumeration of all minimizers.
+These two groups can be solved independently. One optimal consensus is
+**A = B ≻ E ≻ C ≻ D**. It costs **9**. Requiring a strict ranking raises
+the minimum to **11**.
 
-Python: `python/kemeny.py` provides a subprocess wrapper; no compiled Python
-extension yet.
+## Try it
 
-## Methods and validation
-
-- Pair-minimum SCC decomposition, connected tie-benefit bucket reduction, singleton separation pruning.
-- Exact subset DP; specialized strict/neutral-tie O(n 2^n) solver; general
-  O(3^n) transitions and O(2^n) storage, with sparse-bucket filtering.
-- Greedy relocation with tie creation, pair and edge-disjoint triple lower
-  bounds, and budgeted branch-and-bound.
-- Independent enumeration of small rank assignments in the tests; reproducible
-  synthetic smoke benchmark.
-
-See [research note](research/exact-algorithms.md) for proofs, caveats and
-priority checks; [roadmap](research/roadmap.md) for next steps.
+From the repository root, use a C++20 compiler and the [four ballots](examples/committee.txt).
 
 ```sh
-g++ -O3 -std=c++20 tests/test.cpp -o kemeny_test && ./kemeny_test
-python3 benchmarks/bench.py ./kemeny
+mkdir -p build
+g++ -O3 -std=c++20 src/main.cpp -o build/kemeny
+./build/kemeny --profile < examples/committee.txt
 ```
 
-MIT license. Original code; no Numerical Recipes code is incorporated.
+```json
+{"lower":9,"upper":9,"exact":true,"ranks":[0,0,2,3,1]}
+```
+
+Ranks follow the input columns A through E. Smaller ranks come first.
+Equal ranks are ties. A missing input rank (`-1`) contributes no comparisons.
+Matching bounds prove optimality. Several rankings can attain the same score.
+
+## How it works
+
+The solver splits a directed preference graph into strongly connected
+components. Within each component, it searches for the best first group,
+then reuses the solution for the remaining items. A second graph identifies
+which items can profitably tie, trimming the candidate groups.
+
+For a component of size $s$, the worst-case dynamic programming time is
+$O(3^s)$ with ties and $O(s 2^s)$ for strict rankings. If no ballot
+reports a tie, the faster algorithm also finds a weak-order optimum.
+
+**Research prototype.** The default dynamic programming limit is 16 items
+per component. Larger components use a heuristic with bounds and optional
+branch-and-bound. Check `exact` before treating a result as optimal.
+
+[CLI and Python guide](docs/usage.md) · [Algorithms and proofs](research/exact-algorithms.md) · [Benchmarks](benchmarks/README.md) · [Research goals](research/roadmap.md) · [MIT license](LICENSE)
